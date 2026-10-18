@@ -47,7 +47,6 @@ class Alac2PcmAudioInputStream extends AudioInputStream {
             this.alac = alac;
         }
 
-        /** */
         @Override
         public void initialize(OutputStream out) throws IOException {
             if (this.out != null) {
@@ -63,7 +62,6 @@ class Alac2PcmAudioInputStream extends AudioInputStream {
         /** 24kb buffer = 4096 frames = 1 opus sample (we support max 24bps) */
         private final int[] pDestBuffer = new int[1024 * 24 * 3];
 
-        /** */
         @Override
         public void execute() throws IOException {
             if (out == null) {
@@ -78,7 +76,6 @@ class Alac2PcmAudioInputStream extends AudioInputStream {
             }
         }
 
-        /** */
         @Override
         public void finish() throws IOException {
             alac.close();

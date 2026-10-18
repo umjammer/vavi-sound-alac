@@ -36,11 +36,11 @@ class AlacFile {
     private static final int bufferSize = 16384;
 
     // buffers
-    final int[] predicterrorBufferA = new int[bufferSize];
-    final int[] predicterrorBufferB = new int[bufferSize];
+    final int[] predictErrorBufferA = new int[bufferSize];
+    final int[] predictErrorBufferB = new int[bufferSize];
 
     int[] outputSamplesBufferA = new int[bufferSize];
-    int[] outputsamplesBufferB = new int[bufferSize];
+    int[] outputSamplesBufferB = new int[bufferSize];
 
     final int[] uncompressedBytesBufferA = new int[bufferSize];
     final int[] uncompressedBytesBufferB = new int[bufferSize];
@@ -448,10 +448,10 @@ class AlacFile {
                     }
                 }
 
-                this.decodeEntropyRice(this.predicterrorBufferA, outputSamples, readSampleSize, this.setInfo_riceInitialHistory, this.setInfo_riceKModifier, riceModifier * (this.setInfo_riceHistoryMult / 4), (1 << this.setInfo_riceKModifier) - 1);
+                this.decodeEntropyRice(this.predictErrorBufferA, outputSamples, readSampleSize, this.setInfo_riceInitialHistory, this.setInfo_riceKModifier, riceModifier * (this.setInfo_riceHistoryMult / 4), (1 << this.setInfo_riceKModifier) - 1);
 
                 if (predictionType == 0) { // adaptive fir
-                    this.outputSamplesBufferA = predictorDecompressFirAdapt(this.predicterrorBufferA, outputSamples, readSampleSize, predictorCoefTable, predictorCoefNum, predictionQuantitization);
+                    this.outputSamplesBufferA = predictorDecompressFirAdapt(this.predictErrorBufferA, outputSamples, readSampleSize, predictorCoefTable, predictorCoefNum, predictionQuantitization);
                 } else {
                     logger.log(Level.WARNING, "FIXME: unhandled predicition type: " + predictionType);
 
@@ -634,21 +634,21 @@ class AlacFile {
 
                 // channel 1
 
-                this.decodeEntropyRice(this.predicterrorBufferA, outputSamples, readSampleSize, this.setInfo_riceInitialHistory, this.setInfo_riceKModifier, riceModifierA * (this.setInfo_riceHistoryMult / 4), (1 << this.setInfo_riceKModifier) - 1);
+                this.decodeEntropyRice(this.predictErrorBufferA, outputSamples, readSampleSize, this.setInfo_riceInitialHistory, this.setInfo_riceKModifier, riceModifierA * (this.setInfo_riceHistoryMult / 4), (1 << this.setInfo_riceKModifier) - 1);
 
                 if (predictionTypeA == 0) { // adaptive fir
 
-                    this.outputSamplesBufferA = predictorDecompressFirAdapt(this.predicterrorBufferA, outputSamples, readSampleSize, predictorCoefTableA, predictorCoefNumA, predictionQuantitizationA);
+                    this.outputSamplesBufferA = predictorDecompressFirAdapt(this.predictErrorBufferA, outputSamples, readSampleSize, predictorCoefTableA, predictorCoefNumA, predictionQuantitizationA);
 
                 } else { // see mono case
                     logger.log(Level.WARNING, "FIXME: unhandled predicition type: " + predictionTypeA);
                 }
 
                 // channel 2
-                this.decodeEntropyRice(this.predicterrorBufferB, outputSamples, readSampleSize, this.setInfo_riceInitialHistory, this.setInfo_riceKModifier, riceModifierB * (this.setInfo_riceHistoryMult / 4), (1 << this.setInfo_riceKModifier) - 1);
+                this.decodeEntropyRice(this.predictErrorBufferB, outputSamples, readSampleSize, this.setInfo_riceInitialHistory, this.setInfo_riceKModifier, riceModifierB * (this.setInfo_riceHistoryMult / 4), (1 << this.setInfo_riceKModifier) - 1);
 
                 if (predictionTypeB == 0) { // adaptive fir
-                    this.outputsamplesBufferB = predictorDecompressFirAdapt(this.predicterrorBufferB, outputSamples, readSampleSize, predictorCoefTableB, predictorCoefNumB, predictionQuantitizationB);
+                    this.outputSamplesBufferB = predictorDecompressFirAdapt(this.predictErrorBufferB, outputSamples, readSampleSize, predictorCoefTableB, predictorCoefNumB, predictionQuantitizationB);
                 } else {
                     logger.log(Level.WARNING, "FIXME: unhandled predicition type: " + predictionTypeB);
                 }
@@ -669,7 +669,7 @@ class AlacFile {
                         audioBitsB = ((audioBitsB << bitsMove) >> bitsMove);
 
                         this.outputSamplesBufferA[i] = audioBitsA;
-                        this.outputsamplesBufferB[i] = audioBitsB;
+                        this.outputSamplesBufferB[i] = audioBitsB;
                     }
                 } else {
                     int x;
@@ -692,7 +692,7 @@ class AlacFile {
                         audioBitsB = (x ^ m) - m; // sign extend 24 bits
 
                         this.outputSamplesBufferA[i] = audioBitsA;
-                        this.outputsamplesBufferB[i] = audioBitsB;
+                        this.outputSamplesBufferB[i] = audioBitsB;
                     }
                 }
                 uncompressedBytes = 0; // always 0 for uncompressed
@@ -702,11 +702,11 @@ class AlacFile {
 
             switch (this.setInfo_sampleSize) {
             case 16: {
-                deinterlace16(this.outputSamplesBufferA, this.outputsamplesBufferB, outBuffer, this.numChannels, outputSamples, interlacingShift, interlacingLeftWeight);
+                deinterlace16(this.outputSamplesBufferA, this.outputSamplesBufferB, outBuffer, this.numChannels, outputSamples, interlacingShift, interlacingLeftWeight);
                 break;
             }
             case 24: {
-                deinterlace24(this.outputSamplesBufferA, this.outputsamplesBufferB, uncompressedBytes, this.uncompressedBytesBufferA, this.uncompressedBytesBufferB, outBuffer, this.numChannels, outputSamples, interlacingShift, interlacingLeftWeight);
+                deinterlace24(this.outputSamplesBufferA, this.outputSamplesBufferB, uncompressedBytes, this.uncompressedBytesBufferA, this.uncompressedBytesBufferB, outBuffer, this.numChannels, outputSamples, interlacingShift, interlacingLeftWeight);
                 break;
             }
             case 20:

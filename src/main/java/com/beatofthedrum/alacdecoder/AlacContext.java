@@ -110,7 +110,7 @@ logger.log(Level.DEBUG, "reset: " + in.available());
             qtMovie.qtStream.skip(qtMovie.savedMDatPos);
         }
 
-        // initialise the sound converter
+        // initialize the sound converter
 
         file = AlacFile.create(demuxRes.sampleSize, demuxRes.numChannels);
 
