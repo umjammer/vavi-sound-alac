@@ -43,12 +43,12 @@ class Alac2PcmAudioInputStream extends AudioInputStream {
         private final Alac alac;
 
         /** */
-        /** 24bit samples are written as 16bit */
+        /** samples larger than 16bit are written as 16bit */
         private final boolean reduce;
 
         public AlacOutputEngine(Alac alac, int sampleSizeInBits) throws IOException {
             this.alac = alac;
-            this.reduce = alac.getSampleSizeInBits() == 24 && sampleSizeInBits == 16;
+            this.reduce = alac.getSampleSizeInBits() > 16 && sampleSizeInBits == 16;
         }
 
         @Override
@@ -76,11 +76,12 @@ class Alac2PcmAudioInputStream extends AudioInputStream {
                     out.close();
                 } else {
                     if (reduce) {
-                        // little endian, drop the lowest byte
+                        // little endian, take the upper 2 bytes
+                        int bytes = alac.getFrameSize();
                         int length = 0;
-                        for (int i = 0; i + 2 < bytesUnpacked; i += 3) {
+                        for (int i = bytes - 2; i < bytesUnpacked; i += bytes) {
+                            pcmBuffer[length++] = pcmBuffer[i];
                             pcmBuffer[length++] = pcmBuffer[i + 1];
-                            pcmBuffer[length++] = pcmBuffer[i + 2];
                         }
                         bytesUnpacked = length;
                     }

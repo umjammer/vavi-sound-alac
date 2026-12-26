@@ -179,6 +179,7 @@ logger.log(Level.DEBUG, "seek: 0");
             }
             break;
         case 3:
+        case 4:
             while (samCount > 0) {
                 dst[counter] = (byte) src[counter2];
                 counter++;

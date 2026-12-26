@@ -1,6 +1,7 @@
 package vavi.sound.samppled.alac;
 
 import java.io.File;
+import java.util.zip.CRC32;
 
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioInputStream;
@@ -8,6 +9,8 @@ import javax.sound.sampled.AudioSystem;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -59,5 +62,35 @@ class SampleSizeTest {
         try (AudioInputStream in = AudioSystem.getAudioInputStream(file)) {
             check(AudioSystem.getAudioInputStream(new AudioFormat(44100, 16, 2, true, false), in), 16);
         }
+    }
+
+    /**
+     * Those are sine waves (compressed) followed by noise (not compressed), encoded by "afconvert -d alac/2" (20bit)
+     * and "alac/4" (32bit), crc32 are of the original samples. 20bit is left-justified in 24bit.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "alac20, 24, b6e08045, f5867c64",
+            "alac20mono, 24, fa48685a, 7cf924ab",
+            "alac32, 32, 9c4f943f, 662db0b9"
+    })
+    @DisplayName("20bit and 32bit are lossless")
+    void lossless(String name, int bits, String crc, String crc16) throws Exception {
+        File file = new File("src/test/resources", name + ".m4a");
+        try (AudioInputStream in = AudioSystem.getAudioInputStream(file)) {
+            AudioInputStream pcm = AudioSystem.getAudioInputStream(AudioFormat.Encoding.PCM_SIGNED, in);
+            assertEquals(bits, pcm.getFormat().getSampleSizeInBits());
+            assertEquals(crc, crc(pcm));
+        }
+        try (AudioInputStream in = AudioSystem.getAudioInputStream(file)) {
+            AudioFormat format = new AudioFormat(44100, 16, in.getFormat().getChannels(), true, false);
+            assertEquals(crc16, crc(AudioSystem.getAudioInputStream(format, in)));
+        }
+    }
+
+    static String crc(AudioInputStream pcm) throws Exception {
+        CRC32 crc = new CRC32();
+        crc.update(pcm.readAllBytes());
+        return "%08x".formatted(crc.getValue());
     }
 }

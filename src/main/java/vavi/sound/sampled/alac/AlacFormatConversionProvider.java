@@ -48,8 +48,9 @@ public class AlacFormatConversionProvider extends FormatConversionProvider {
         if (sourceFormat.getEncoding() instanceof AlacEncoding && targetEncoding.equals(AudioFormat.Encoding.PCM_SIGNED)) {
             // TODO signed, endian should be free (means add more 3 patterns)
             int bits = sourceFormat.getSampleSizeInBits();
-            // the first one is as it is, 24bit is able to be reduced to 16bit
-            return bits == 24 ? new AudioFormat[] { pcm(sourceFormat, bits), pcm(sourceFormat, 16) }
+            // the first one is as it is (but 20bit is left-justified in 24bit), larger ones are able to be reduced to 16bit
+            if (bits == 20) bits = 24;
+            return bits > 16 ? new AudioFormat[] { pcm(sourceFormat, bits), pcm(sourceFormat, 16) }
                               : new AudioFormat[] { pcm(sourceFormat, bits) };
         } else {
             return new AudioFormat[0];
