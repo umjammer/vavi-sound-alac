@@ -31,7 +31,7 @@ public class Alac implements AutoCloseable {
     /**
      * Creates ALAC decoder.
      * @param is accepts only FileInputStream or InputStream which supports mark
-     *           if "moov" chank in the alac mp4 container is located at back of data,
+     *           if "moov" chunk in the alac mp4 container is located at back of data,
      *           mark might not work well.
      * @throws IllegalArgumentException maybe {@code is} is not alac
      */
@@ -179,6 +179,7 @@ logger.log(Level.DEBUG, "seek: 0");
             }
             break;
         case 3:
+        case 4:
             while (samCount > 0) {
                 dst[counter] = (byte) src[counter2];
                 counter++;

@@ -30,7 +30,7 @@ class Alac2PcmAudioInputStream extends AudioInputStream {
 
     /** */
     public Alac2PcmAudioInputStream(InputStream in, AudioFormat audioFormat, int length, Alac alac) throws IOException {
-        super(new OutputEngineInputStream(new AlacOutputEngine(alac)), audioFormat, length);
+        super(new OutputEngineInputStream(new AlacOutputEngine(alac, audioFormat.getSampleSizeInBits())), audioFormat, length);
     }
 
     /** */
@@ -43,11 +43,14 @@ class Alac2PcmAudioInputStream extends AudioInputStream {
         private final Alac alac;
 
         /** */
-        public AlacOutputEngine(Alac alac) throws IOException {
+        /** samples larger than 16bit are written as 16bit */
+        private final boolean reduce;
+
+        public AlacOutputEngine(Alac alac, int sampleSizeInBits) throws IOException {
             this.alac = alac;
+            this.reduce = alac.getSampleSizeInBits() > 16 && sampleSizeInBits == 16;
         }
 
-        /** */
         @Override
         public void initialize(OutputStream out) throws IOException {
             if (this.out != null) {
@@ -63,7 +66,6 @@ class Alac2PcmAudioInputStream extends AudioInputStream {
         /** 24kb buffer = 4096 frames = 1 opus sample (we support max 24bps) */
         private final int[] pDestBuffer = new int[1024 * 24 * 3];
 
-        /** */
         @Override
         public void execute() throws IOException {
             if (out == null) {
@@ -73,12 +75,21 @@ class Alac2PcmAudioInputStream extends AudioInputStream {
                 if (bytesUnpacked == -1) {
                     out.close();
                 } else {
+                    if (reduce) {
+                        // little endian, take the upper 2 bytes
+                        int bytes = alac.getFrameSize();
+                        int length = 0;
+                        for (int i = bytes - 2; i < bytesUnpacked; i += bytes) {
+                            pcmBuffer[length++] = pcmBuffer[i];
+                            pcmBuffer[length++] = pcmBuffer[i + 1];
+                        }
+                        bytesUnpacked = length;
+                    }
                     out.write(pcmBuffer, 0, bytesUnpacked);
                 }
             }
         }
 
-        /** */
         @Override
         public void finish() throws IOException {
             alac.close();

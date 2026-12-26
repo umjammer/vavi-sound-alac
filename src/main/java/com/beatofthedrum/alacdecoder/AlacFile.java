@@ -36,11 +36,11 @@ class AlacFile {
     private static final int bufferSize = 16384;
 
     // buffers
-    final int[] predicterrorBufferA = new int[bufferSize];
-    final int[] predicterrorBufferB = new int[bufferSize];
+    final int[] predictErrorBufferA = new int[bufferSize];
+    final int[] predictErrorBufferB = new int[bufferSize];
 
     int[] outputSamplesBufferA = new int[bufferSize];
-    int[] outputsamplesBufferB = new int[bufferSize];
+    int[] outputSamplesBufferB = new int[bufferSize];
 
     final int[] uncompressedBytesBufferA = new int[bufferSize];
     final int[] uncompressedBytesBufferB = new int[bufferSize];
@@ -223,72 +223,48 @@ class AlacFile {
         }
     }
 
-    private static void deinterlace24(int[] bufferA, int[] bufferB, int uncompressedBytes,
-                                      int[] uncompressedBytesBufferA, int[] uncompressedBytesBufferB, int[] bufferOut,
-                                      int numChannels, int numSamples, int interlacingShift, int interlacingLeftWeight) {
-        if (numSamples <= 0)
-            return;
+    /** for samples larger than 16bit, those are written as bytes */
+    private void deinterlace(int uncompressedBytes, int[] bufferOut, int numSamples, int interlacingShift, int interlacingLeftWeight) {
+        int bytes = (this.setInfo_sampleSize + 7) / 8;
 
-        // weighted interlacing
-        if (interlacingLeftWeight != 0) {
-            for (int i = 0; i < numSamples; i++) {
-                int difference = 0;
-                int midright = 0;
-                int left = 0;
-                int right = 0;
-
-                midright = bufferA[i];
-                difference = bufferB[i];
-
-                right = midright - ((difference * interlacingLeftWeight) >> interlacingShift);
-                left = right + difference;
-
-                if (uncompressedBytes != 0) {
-                    int mask = ~(0xFFFFFFFF << (uncompressedBytes * 8));
-                    left <<= (uncompressedBytes * 8);
-                    right <<= (uncompressedBytes * 8);
-
-                    left = left | (uncompressedBytesBufferA[i] & mask);
-                    right = right | (uncompressedBytesBufferB[i] & mask);
-                }
-
-                bufferOut[i * numChannels * 3] = (left & 0xFF);
-                bufferOut[i * numChannels * 3 + 1] = ((left >> 8) & 0xFF);
-                bufferOut[i * numChannels * 3 + 2] = ((left >> 16) & 0xFF);
-
-                bufferOut[i * numChannels * 3 + 3] = (right & 0xFF);
-                bufferOut[i * numChannels * 3 + 4] = ((right >> 8) & 0xFF);
-                bufferOut[i * numChannels * 3 + 5] = ((right >> 16) & 0xFF);
-            }
-
-            return;
-        }
-
-        // otherwise basic interlacing took place
         for (int i = 0; i < numSamples; i++) {
-            int left = 0;
-            int right = 0;
+            int left = this.outputSamplesBufferA[i];
+            int right = this.outputSamplesBufferB[i];
 
-            left = bufferA[i];
-            right = bufferB[i];
-
-            if (uncompressedBytes != 0) {
-                int mask = ~(0xFFFFFFFF << (uncompressedBytes * 8));
-                left <<= (uncompressedBytes * 8);
-                right <<= (uncompressedBytes * 8);
-
-                left = left | (uncompressedBytesBufferA[i] & mask);
-                right = right | (uncompressedBytesBufferB[i] & mask);
+            // weighted interlacing, otherwise basic interlacing took place
+            if (interlacingLeftWeight != 0) {
+                int difference = right;
+                right = left - ((difference * interlacingLeftWeight) >> interlacingShift);
+                left = right + difference;
             }
 
-            bufferOut[i * numChannels * 3] = (left & 0xFF);
-            bufferOut[i * numChannels * 3 + 1] = ((left >> 8) & 0xFF);
-            bufferOut[i * numChannels * 3 + 2] = ((left >> 16) & 0xFF);
-
-            bufferOut[i * numChannels * 3 + 3] = (right & 0xFF);
-            bufferOut[i * numChannels * 3 + 4] = ((right >> 8) & 0xFF);
-            bufferOut[i * numChannels * 3 + 5] = ((right >> 16) & 0xFF);
+            int index = i * this.numChannels * bytes;
+            writeSample(bufferOut, index, addUncompressed(left, uncompressedBytes, this.uncompressedBytesBufferA[i]));
+            writeSample(bufferOut, index + bytes, addUncompressed(right, uncompressedBytes, this.uncompressedBytesBufferB[i]));
         }
+    }
+
+    /** the lower bytes might be stored without compression */
+    private static int addUncompressed(int sample, int uncompressedBytes, int lower) {
+        if (uncompressedBytes == 0)
+            return sample;
+        int bits = uncompressedBytes * 8;
+        return (sample << bits) | (lower & ~(0xffff_ffff << bits));
+    }
+
+    /** writes little endian bytes, 20bit is left-justified in 3 bytes */
+    private void writeSample(int[] bufferOut, int index, int sample) {
+        int bytes = (this.setInfo_sampleSize + 7) / 8;
+        sample <<= bytes * 8 - this.setInfo_sampleSize;
+        for (int i = 0; i < bytes; i++) {
+            bufferOut[index + i] = (sample >> (8 * i)) & 0xFF;
+        }
+    }
+
+    /** reads an uncompressed sample */
+    private int readSample() {
+        int bitsMove = 32 - this.setInfo_sampleSize;
+        return (readBits(this.setInfo_sampleSize) << bitsMove) >> bitsMove;
     }
 
     public static AlacFile create(int sampleSize, int numChannels) {
@@ -296,7 +272,7 @@ class AlacFile {
 
         newFile.sampleSize = sampleSize;
         newFile.numChannels = numChannels;
-        newFile.bytesPerSample = (sampleSize / 8) * numChannels;
+        newFile.bytesPerSample = ((sampleSize + 7) / 8) * numChannels;
 
         return newFile;
     }
@@ -448,10 +424,10 @@ class AlacFile {
                     }
                 }
 
-                this.decodeEntropyRice(this.predicterrorBufferA, outputSamples, readSampleSize, this.setInfo_riceInitialHistory, this.setInfo_riceKModifier, riceModifier * (this.setInfo_riceHistoryMult / 4), (1 << this.setInfo_riceKModifier) - 1);
+                this.decodeEntropyRice(this.predictErrorBufferA, outputSamples, readSampleSize, this.setInfo_riceInitialHistory, this.setInfo_riceKModifier, riceModifier * (this.setInfo_riceHistoryMult / 4), (1 << this.setInfo_riceKModifier) - 1);
 
                 if (predictionType == 0) { // adaptive fir
-                    this.outputSamplesBufferA = predictorDecompressFirAdapt(this.predicterrorBufferA, outputSamples, readSampleSize, predictorCoefTable, predictorCoefNum, predictionQuantitization);
+                    this.outputSamplesBufferA = predictorDecompressFirAdapt(this.predictErrorBufferA, outputSamples, readSampleSize, predictorCoefTable, predictorCoefNum, predictionQuantitization);
                 } else {
                     logger.log(Level.WARNING, "FIXME: unhandled predicition type: " + predictionType);
 
@@ -463,31 +439,8 @@ class AlacFile {
                 }
 
             } else { // not compressed, easy case
-                if (this.setInfo_sampleSize <= 16) {
-                    int bitsmove;
-                    for (int i = 0; i < outputSamples; i++) {
-                        int audiobits = readBits(this.setInfo_sampleSize);
-                        bitsmove = 32 - this.setInfo_sampleSize;
-
-                        audiobits = ((audiobits << bitsmove) >> bitsmove);
-
-                        this.outputSamplesBufferA[i] = audiobits;
-                    }
-                } else {
-                    int m = 1 << (24 - 1);
-                    for (int i = 0; i < outputSamples; i++) {
-                        int audiobits;
-
-                        audiobits = readBits(16);
-                        // special case of sign extension..
-                        // as we'll be ORing the low 16bits into this
-                        audiobits = audiobits << (this.setInfo_sampleSize - 16);
-                        audiobits = audiobits | readBits(this.setInfo_sampleSize - 16);
-                        int x = audiobits & ((1 << 24) - 1);
-                        audiobits = (x ^ m) - m; // sign extend 24 bits
-
-                        this.outputSamplesBufferA[i] = audiobits;
-                    }
+                for (int i = 0; i < outputSamples; i++) {
+                    this.outputSamplesBufferA[i] = readSample();
                 }
                 uncompressedBytes = 0; // always 0 for uncompressed
             }
@@ -507,36 +460,22 @@ class AlacFile {
                 }
                 break;
             }
-            case 24: {
+            case 20:
+            case 24:
+            case 32: {
+                int bytes = (this.setInfo_sampleSize + 7) / 8;
                 for (int i = 0; i < outputSamples; i++) {
-                    int sample = this.outputSamplesBufferA[i];
+                    int index = i * this.numChannels * bytes;
+                    writeSample(outBuffer, index, addUncompressed(this.outputSamplesBufferA[i], uncompressedBytes, this.uncompressedBytesBufferA[i]));
 
-                    if (uncompressedBytes != 0) {
-                        int mask = 0;
-                        sample = sample << (uncompressedBytes * 8);
-                        mask = ~(0xffff_ffff << (uncompressedBytes * 8));
-                        sample = sample | (this.uncompressedBytesBufferA[i] & mask);
-                    }
-
-                    outBuffer[i * this.numChannels * 3] = ((sample) & 0xFF);
-                    outBuffer[i * this.numChannels * 3 + 1] = ((sample >> 8) & 0xFF);
-                    outBuffer[i * this.numChannels * 3 + 2] = ((sample >> 16) & 0xFF);
-
-                    // We have to handle the case where the data is actually mono, but the stsd atom says it has 2 channels
-                    // in this case we create a stereo file where one of the channels is silent. If mono and 1 channel this value
-                    // will be overwritten in the next iteration
-
-                    outBuffer[i * this.numChannels * 3 + 3] = 0;
-                    outBuffer[i * this.numChannels * 3 + 4] = 0;
-                    outBuffer[i * this.numChannels * 3 + 5] = 0;
-
+                    // the same as 16bit, the case where the data is actually mono, but the stsd atom says it has 2 channels
+                    if (this.numChannels > 1)
+                        writeSample(outBuffer, index + bytes, 0);
                 }
                 break;
             }
-            case 20:
-            case 32:
-                logger.log(Level.WARNING, "FIXME: unimplemented sample size " + this.setInfo_sampleSize);
             default:
+                logger.log(Level.WARNING, "unknown sample size " + this.setInfo_sampleSize);
             }
         } else if (channels == 1) { // 2 channels
             int hasSize;
@@ -634,66 +573,28 @@ class AlacFile {
 
                 // channel 1
 
-                this.decodeEntropyRice(this.predicterrorBufferA, outputSamples, readSampleSize, this.setInfo_riceInitialHistory, this.setInfo_riceKModifier, riceModifierA * (this.setInfo_riceHistoryMult / 4), (1 << this.setInfo_riceKModifier) - 1);
+                this.decodeEntropyRice(this.predictErrorBufferA, outputSamples, readSampleSize, this.setInfo_riceInitialHistory, this.setInfo_riceKModifier, riceModifierA * (this.setInfo_riceHistoryMult / 4), (1 << this.setInfo_riceKModifier) - 1);
 
                 if (predictionTypeA == 0) { // adaptive fir
 
-                    this.outputSamplesBufferA = predictorDecompressFirAdapt(this.predicterrorBufferA, outputSamples, readSampleSize, predictorCoefTableA, predictorCoefNumA, predictionQuantitizationA);
+                    this.outputSamplesBufferA = predictorDecompressFirAdapt(this.predictErrorBufferA, outputSamples, readSampleSize, predictorCoefTableA, predictorCoefNumA, predictionQuantitizationA);
 
                 } else { // see mono case
                     logger.log(Level.WARNING, "FIXME: unhandled predicition type: " + predictionTypeA);
                 }
 
                 // channel 2
-                this.decodeEntropyRice(this.predicterrorBufferB, outputSamples, readSampleSize, this.setInfo_riceInitialHistory, this.setInfo_riceKModifier, riceModifierB * (this.setInfo_riceHistoryMult / 4), (1 << this.setInfo_riceKModifier) - 1);
+                this.decodeEntropyRice(this.predictErrorBufferB, outputSamples, readSampleSize, this.setInfo_riceInitialHistory, this.setInfo_riceKModifier, riceModifierB * (this.setInfo_riceHistoryMult / 4), (1 << this.setInfo_riceKModifier) - 1);
 
                 if (predictionTypeB == 0) { // adaptive fir
-                    this.outputsamplesBufferB = predictorDecompressFirAdapt(this.predicterrorBufferB, outputSamples, readSampleSize, predictorCoefTableB, predictorCoefNumB, predictionQuantitizationB);
+                    this.outputSamplesBufferB = predictorDecompressFirAdapt(this.predictErrorBufferB, outputSamples, readSampleSize, predictorCoefTableB, predictorCoefNumB, predictionQuantitizationB);
                 } else {
                     logger.log(Level.WARNING, "FIXME: unhandled predicition type: " + predictionTypeB);
                 }
             } else { // not compressed, easy case
-                if (this.setInfo_sampleSize <= 16) {
-                    int bitsMove;
-
-                    for (int i = 0; i < outputSamples; i++) {
-                        int audioBitsA;
-                        int audioBitsB;
-
-                        audioBitsA = readBits(this.setInfo_sampleSize);
-                        audioBitsB = readBits(this.setInfo_sampleSize);
-
-                        bitsMove = 32 - this.setInfo_sampleSize;
-
-                        audioBitsA = ((audioBitsA << bitsMove) >> bitsMove);
-                        audioBitsB = ((audioBitsB << bitsMove) >> bitsMove);
-
-                        this.outputSamplesBufferA[i] = audioBitsA;
-                        this.outputsamplesBufferB[i] = audioBitsB;
-                    }
-                } else {
-                    int x;
-                    int m = 1 << (24 - 1);
-
-                    for (int i = 0; i < outputSamples; i++) {
-                        int audioBitsA;
-                        int audioBitsB;
-
-                        audioBitsA = readBits(16);
-                        audioBitsA = audioBitsA << (this.setInfo_sampleSize - 16);
-                        audioBitsA = audioBitsA | readBits(this.setInfo_sampleSize - 16);
-                        x = audioBitsA & ((1 << 24) - 1);
-                        audioBitsA = (x ^ m) - m; // sign extend 24 bits
-
-                        audioBitsB = readBits(16);
-                        audioBitsB = audioBitsB << (this.setInfo_sampleSize - 16);
-                        audioBitsB = audioBitsB | readBits(this.setInfo_sampleSize - 16);
-                        x = audioBitsB & ((1 << 24) - 1);
-                        audioBitsB = (x ^ m) - m; // sign extend 24 bits
-
-                        this.outputSamplesBufferA[i] = audioBitsA;
-                        this.outputsamplesBufferB[i] = audioBitsB;
-                    }
+                for (int i = 0; i < outputSamples; i++) {
+                    this.outputSamplesBufferA[i] = readSample();
+                    this.outputSamplesBufferB[i] = readSample();
                 }
                 uncompressedBytes = 0; // always 0 for uncompressed
                 interlacingShift = 0;
@@ -702,17 +603,17 @@ class AlacFile {
 
             switch (this.setInfo_sampleSize) {
             case 16: {
-                deinterlace16(this.outputSamplesBufferA, this.outputsamplesBufferB, outBuffer, this.numChannels, outputSamples, interlacingShift, interlacingLeftWeight);
-                break;
-            }
-            case 24: {
-                deinterlace24(this.outputSamplesBufferA, this.outputsamplesBufferB, uncompressedBytes, this.uncompressedBytesBufferA, this.uncompressedBytesBufferB, outBuffer, this.numChannels, outputSamples, interlacingShift, interlacingLeftWeight);
+                deinterlace16(this.outputSamplesBufferA, this.outputSamplesBufferB, outBuffer, this.numChannels, outputSamples, interlacingShift, interlacingLeftWeight);
                 break;
             }
             case 20:
-            case 32:
+            case 24:
+            case 32: {
+                deinterlace(uncompressedBytes, outBuffer, outputSamples, interlacingShift, interlacingLeftWeight);
+                break;
+            }
             default:
-                logger.log(Level.WARNING, "FIXME: unimplemented sample size " + this.setInfo_sampleSize);
+                logger.log(Level.WARNING, "unknown sample size " + this.setInfo_sampleSize);
             }
         }
         return outputSize;

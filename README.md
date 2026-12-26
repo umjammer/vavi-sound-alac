@@ -42,7 +42,6 @@ line.drain();
 --add-opens java.base/sun.nio.ch=ALL-UNNAMED
 ```
 
-
 ## References
 
  * https://github.com/flacon/alacenc
